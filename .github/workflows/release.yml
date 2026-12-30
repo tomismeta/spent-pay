@@ -1,0 +1,528 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      lane:
+        description: 'Release lane to run (linux, macos, or crates)'
+        type: choice
+        options:
+          - linux
+          - macos
+          - crates
+        default: linux
+      target_tag:
+        description: 'Release tag to build/publish (e.g. v0.1.0)'
+        type: string
+        required: true
+      git_ref:
+        description: 'Optional git ref for dry_run builds before tagging (e.g. main or commit SHA)'
+        type: string
+        default: ''
+      dry_run:
+        description: 'Run verification and build without creating/modifying a GitHub Release or publishing'
+        type: boolean
+        default: true
+
+permissions: {}
+
+env:
+  CARGO_TERM_COLOR: always
+  AWS_LC_SYS_USE_SYSTEM: '0'
+
+jobs:
+  resolve-ref:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      sha: ${{ steps.meta.outputs.sha }}
+      lane: ${{ steps.meta.outputs.lane }}
+      dry_run: ${{ steps.meta.outputs.dry_run }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && inputs.git_ref != '' && inputs.git_ref || github.sha }}
+          persist-credentials: false
+
+      - name: Validate lane, immutable revision, Cargo.toml version, and CHANGELOG.md
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REF_FULL: ${{ github.ref }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          EVENT_SHA: ${{ github.sha }}
+          INPUT_LANE: ${{ inputs.lane }}
+          INPUT_TAG: ${{ inputs.target_tag }}
+          INPUT_GIT_REF: ${{ inputs.git_ref }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ "$EVENT_NAME" = "push" ]; then
+            TAG="$GITHUB_REF_NAME"
+            LANE="linux"
+            DRY_RUN="false"
+            GIT_REF=""
+          else
+            TAG="$INPUT_TAG"
+            LANE="$INPUT_LANE"
+            DRY_RUN="$INPUT_DRY_RUN"
+            GIT_REF="$INPUT_GIT_REF"
+          fi
+          case "$LANE" in
+            linux|macos|crates) ;;
+            *) echo "ERROR: unsupported lane '$LANE'" >&2; exit 1 ;;
+          esac
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$DRY_RUN" != "true" ]; then
+            if [ -n "$GIT_REF" ]; then
+              echo "ERROR: git_ref override is only permitted when dry_run=true" >&2
+              exit 1
+            fi
+            if [ "$LANE" = "linux" ]; then
+              echo "ERROR: live linux release creation is owned by tag pushes, not workflow_dispatch" >&2
+              exit 1
+            fi
+            if [ "$GITHUB_REF_FULL" != "refs/tags/$TAG" ]; then
+              echo "ERROR: live dispatch must run from exact tag ref 'refs/tags/$TAG' (got '$GITHUB_REF_FULL')" >&2
+              exit 1
+            fi
+          fi
+          SHA="$(git rev-parse HEAD)"
+          if [ "$DRY_RUN" != "true" ] && [ "$SHA" != "$EVENT_SHA" ]; then
+            echo "ERROR: checked out SHA '$SHA' does not match event SHA '$EVENT_SHA'" >&2
+            exit 1
+          fi
+          VER="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
+          if [ "$TAG" != "v$VER" ]; then
+            echo "ERROR: tag '$TAG' does not match Cargo.toml version 'v$VER'" >&2
+            exit 1
+          fi
+          awk -v tag="$TAG" '
+            BEGIN { prefix = "## [" tag "]"; in_sec = 0; started = 0 }
+            index($0, prefix) == 1 { in_sec = 1; next }
+            in_sec && /^## \[/ { exit }
+            in_sec {
+              if (!started && $0 ~ /^[[:space:]]*$/) next
+              started = 1
+              lines[++n] = $0
+            }
+            END {
+              while (n > 0 && lines[n] ~ /^[[:space:]]*$/) n--
+              for (i = 1; i <= n; i++) print lines[i]
+            }
+          ' CHANGELOG.md > /tmp/release-notes-check.md
+          if [ ! -s /tmp/release-notes-check.md ]; then
+            echo "ERROR: CHANGELOG.md is missing a non-empty '## [$TAG]' section" >&2
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "lane=$LANE" >> "$GITHUB_OUTPUT"
+          echo "dry_run=$DRY_RUN" >> "$GITHUB_OUTPUT"
+
+  qualify-rust:
+    needs: resolve-ref
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.resolve-ref.outputs.sha }}
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: '1.96.0'
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        if: needs.resolve-ref.outputs.dry_run == 'true' && inputs.git_ref == ''
+        with:
+          key: release-qualify-rust
+
+      - name: Run fmt, clippy, forbidden-crate check, tests, and package check
+        env:
+          LANE: ${{ needs.resolve-ref.outputs.lane }}
+          DRY_RUN: ${{ needs.resolve-ref.outputs.dry_run }}
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --all-targets --locked -- -D warnings
+          tree="$(cargo tree --locked -e normal)"
+          for bad in "ring " "tokio " "clap " "reqwest " "alloy" "tempo-alloy" "mpp "; do
+            if grep -Fq "$bad" <<<"$tree"; then
+              echo "ERROR: forbidden crate '$bad' found in normal dependency tree" >&2
+              exit 1
+            fi
+          done
+          cargo test --locked
+          list="$(cargo package --locked --list)"
+          for must_have in CHANGELOG.md README.md SECURITY.md LICENSE docs/architecture.svg skills/spent-pay/SKILL.md examples/base_x402.toml examples/tempo_mpp.toml tests/common/mod.rs tests/stateful_sim.rs tests/crash_corpus.rs tests/security_hardening.rs tests/contract_golden.rs tests/unit_plumbing.rs tests/fixtures/contract_core_v1.json tests/fixtures/contract_v1.json tests/fixtures/wire_vectors_v1.json; do
+            grep -Fxq "$must_have" <<<"$list"
+          done
+          for must_omit in .local/ .github/ formal/; do
+            if grep -Fq "$must_omit" <<<"$list"; then
+              echo "ERROR: unexpected path '$must_omit' in package list" >&2
+              exit 1
+            fi
+          done
+          if grep -Eq '(^|/)\.[^/]+/' <<<"$list"; then
+            echo "ERROR: hidden directory path found in package list" >&2
+            exit 1
+          fi
+          cargo package --locked
+          mkdir -p /tmp/release-pkg-verify
+          tar -xzf target/package/spent-pay-*.crate -C /tmp/release-pkg-verify
+          (cd /tmp/release-pkg-verify/spent-pay-* && cargo test --locked && cargo build --release --locked)
+          rm -rf /tmp/release-pkg-verify
+          if [ "$LANE" = "crates" ] && [ "$DRY_RUN" = "true" ]; then
+            cargo publish --locked --dry-run
+          fi
+
+  qualify-kani:
+    needs: resolve-ref
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.resolve-ref.outputs.sha }}
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: '1.96.0'
+
+      - name: Cache Kani 0.68.0 toolchain
+        id: kani-cache
+        if: needs.resolve-ref.outputs.dry_run == 'true' && inputs.git_ref == ''
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.kani
+            ~/.cargo/bin/cargo-kani
+            ~/.cargo/bin/kani
+            ~/.rustup/toolchains/nightly-*
+          key: kani-0.68.0-x86_64-unknown-linux-gnu-v2
+
+      - name: Install SHA-verified Kani 0.68.0
+        if: steps.kani-cache.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL -o /tmp/kani.tar.gz \
+            https://github.com/model-checking/kani/releases/download/kani-0.68.0/kani-0.68.0-x86_64-unknown-linux-gnu.tar.gz
+          echo "32e2b484d73ede0bbf64a2cf0879c4259422497d8aec4ee67d448de9ae7843d3  /tmp/kani.tar.gz" | sha256sum -c -
+          cargo install --locked kani-verifier --version 0.68.0
+          cargo kani setup --use-local-bundle /tmp/kani.tar.gz
+          rm -f /tmp/kani.tar.gz
+
+      - name: Verify 15/15 Kani harnesses
+        run: |
+          set -o pipefail
+          cargo kani --manifest-path formal/kani/Cargo.toml --jobs 4 --output-format terse | tee /tmp/kani.log
+          grep -Fq "Complete - 15 successfully verified harnesses, 0 failures, 15 total." /tmp/kani.log
+          if grep -Fq "UNSATISFIABLE" /tmp/kani.log; then
+            echo "ERROR: unsatisfiable kani::cover! property detected" >&2
+            exit 1
+          fi
+
+  qualify-rustsec:
+    needs: resolve-ref
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.resolve-ref.outputs.sha }}
+          persist-credentials: false
+
+      - name: Run SHA-verified cargo-audit 0.22.2
+        run: |
+          mkdir -p /tmp/rustsec-bin
+          curl -fsSL -o /tmp/rustsec-bin/cargo-audit.tgz \
+            https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.22.2/cargo-audit-x86_64-unknown-linux-gnu-v0.22.2.tgz
+          echo "ab28a1bdb54db4d5d8ad5981cf1f959410370b3d28250dbd35f6a44248620e39  /tmp/rustsec-bin/cargo-audit.tgz" | sha256sum -c -
+          tar -xzf /tmp/rustsec-bin/cargo-audit.tgz -C /tmp/rustsec-bin
+          AUDIT_BIN="$(find /tmp/rustsec-bin -type f -name cargo-audit | head -n 1)"
+          "$AUDIT_BIN" audit --deny warnings
+
+  build:
+    needs: [resolve-ref, qualify-rust]
+    if: needs.resolve-ref.outputs.lane == 'linux' || needs.resolve-ref.outputs.lane == 'macos'
+    strategy:
+      fail-fast: true
+      matrix: ${{ fromJSON(needs.resolve-ref.outputs.lane == 'macos' && '{"include":[{"os":"macos-26-intel","target":"aarch64-apple-darwin","musl":false}]}' || '{"include":[{"os":"ubuntu-24.04","target":"x86_64-unknown-linux-musl","musl":true},{"os":"ubuntu-24.04-arm","target":"aarch64-unknown-linux-musl","musl":true}]}') }}
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.resolve-ref.outputs.sha }}
+          persist-credentials: false
+
+      - name: Install musl toolchain dependencies
+        if: matrix.musl
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends musl-tools cmake
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: '1.96.0'
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        if: needs.resolve-ref.outputs.dry_run == 'true' && inputs.git_ref == ''
+        with:
+          key: release-${{ matrix.target }}
+
+      - name: Build release binary
+        env:
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CC_aarch64_unknown_linux_musl: musl-gcc
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+        run: |
+          cargo build --release --locked --target "${{ matrix.target }}"
+          BIN="target/${{ matrix.target }}/release/spent-pay"
+          ls -lh "$BIN"
+          if [ "${{ matrix.musl }}" = "true" ]; then
+            file "$BIN" | grep -E "statically linked|static-pie linked"
+          fi
+          if [ "$RUNNER_OS/$RUNNER_ARCH" = "macOS/X64" ]; then
+            test "$(lipo -archs "$BIN")" = "arm64"
+            codesign --verify --strict "$BIN"
+            otool -L "$BIN"
+            if otool -L "$BIN" | grep -Ei 'sqlite|ssl|crypto|homebrew|opt/homebrew'; then
+              echo "ERROR: unexpected non-system library linkage on macOS" >&2
+              exit 1
+            fi
+          elif [ "$RUNNER_OS" = "macOS" ]; then
+            test "$(lipo -archs "$BIN")" = "arm64"
+            codesign --verify --strict "$BIN"
+            otool -L "$BIN"
+            if otool -L "$BIN" | grep -Ei 'sqlite|ssl|crypto|homebrew|opt/homebrew'; then
+              echo "ERROR: unexpected non-system library linkage on macOS" >&2
+              exit 1
+            fi
+            "$BIN" --version
+          else
+            "$BIN" --version
+          fi
+
+      - name: Package and verify release archive
+        env:
+          TAG: ${{ needs.resolve-ref.outputs.tag }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          STAGE="dist/spent-pay-${TAG}-${TARGET}"
+          mkdir -p "$STAGE/examples" "$STAGE/skills/spent-pay"
+          cp "target/${TARGET}/release/spent-pay" "$STAGE/spent-pay"
+          cp CHANGELOG.md README.md SECURITY.md LICENSE "$STAGE/"
+          cp examples/base_x402.toml "$STAGE/examples/base_x402.toml"
+          cp examples/tempo_mpp.toml "$STAGE/examples/tempo_mpp.toml"
+          cp skills/spent-pay/SKILL.md "$STAGE/skills/spent-pay/SKILL.md"
+          tar -C dist -czf "dist/spent-pay-${TAG}-${TARGET}.tar.gz" "spent-pay-${TAG}-${TARGET}"
+          archive_list="$(tar -tzf "dist/spent-pay-${TAG}-${TARGET}.tar.gz")"
+          for rel in spent-pay CHANGELOG.md README.md SECURITY.md LICENSE examples/base_x402.toml examples/tempo_mpp.toml skills/spent-pay/SKILL.md; do
+            grep -Fxq "spent-pay-${TAG}-${TARGET}/${rel}" <<<"$archive_list"
+          done
+          (cd dist && shasum -a 256 "spent-pay-${TAG}-${TARGET}.tar.gz" | shasum -a 256 -c -)
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-${{ matrix.target }}
+          path: dist/spent-pay-*.tar.gz
+          retention-days: 7
+
+  release-assets:
+    needs: [resolve-ref, qualify-rust, qualify-kani, qualify-rustsec, build]
+    if: needs.resolve-ref.outputs.dry_run != 'true' && (needs.resolve-ref.outputs.lane == 'linux' || needs.resolve-ref.outputs.lane == 'macos')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.resolve-ref.outputs.sha }}
+          persist-credentials: false
+
+      - name: Verify immutable tag still points to qualified commit
+        env:
+          TAG: ${{ needs.resolve-ref.outputs.tag }}
+          EXPECTED_SHA: ${{ needs.resolve-ref.outputs.sha }}
+        run: |
+          git fetch --no-tags origin "refs/tags/${TAG}:refs/tags/${TAG}"
+          test "$(git rev-parse "refs/tags/${TAG}^{commit}")" = "$EXPECTED_SHA"
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: release-assets
+
+      - name: Verify macOS draft eligibility before attestation
+        if: needs.resolve-ref.outputs.lane == 'macos'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.resolve-ref.outputs.tag }}
+        run: |
+          test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = "true"
+          file="spent-pay-${TAG}-aarch64-apple-darwin.tar.gz"
+          existing="$(gh release view "$TAG" --json assets --jq '.assets[].name')"
+          if grep -Fxq "$file" <<<"$existing" || grep -Fxq "${file}.sha256" <<<"$existing"; then
+            echo "ERROR: macOS asset already exists on draft release $TAG; remove partial assets before re-running" >&2
+            exit 1
+          fi
+
+      - name: Generate SPDX SBOM (linux lane)
+        if: needs.resolve-ref.outputs.lane == 'linux'
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          path: .
+          format: spdx-json
+          output-file: release-assets/spent-pay-${{ needs.resolve-ref.outputs.tag }}.spdx.json
+          upload-artifact: false
+
+      - name: Verify expected artifacts and generate checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LANE: ${{ needs.resolve-ref.outputs.lane }}
+          TAG: ${{ needs.resolve-ref.outputs.tag }}
+          EXPECTED_SHA: ${{ needs.resolve-ref.outputs.sha }}
+        run: |
+          cd release-assets
+          if [ "$LANE" = "linux" ]; then
+            x64="spent-pay-${TAG}-x86_64-unknown-linux-musl.tar.gz"
+            arm="spent-pay-${TAG}-aarch64-unknown-linux-musl.tar.gz"
+            sbom="spent-pay-${TAG}.spdx.json"
+            for f in "$x64" "$arm" "$sbom"; do
+              test -f "$f"
+            done
+            sha256sum "$x64" "$arm" "$sbom" | LC_ALL=C sort -k2 > SHA256SUMS
+            cat SHA256SUMS
+          else
+            file="spent-pay-${TAG}-aarch64-apple-darwin.tar.gz"
+            test -f "$file"
+            sha256sum "$file" > "${file}.sha256"
+            x64="spent-pay-${TAG}-x86_64-unknown-linux-musl.tar.gz"
+            arm="spent-pay-${TAG}-aarch64-unknown-linux-musl.tar.gz"
+            sbom="spent-pay-${TAG}.spdx.json"
+            mkdir -p /tmp/linux-verified
+            gh release download "$TAG" \
+              --pattern "$x64" \
+              --pattern "$arm" \
+              --pattern "$sbom" \
+              --dir /tmp/linux-verified
+            for f in "$x64" "$arm" "$sbom"; do
+              gh attestation verify "/tmp/linux-verified/${f}" \
+                -R "$GITHUB_REPOSITORY" \
+                --source-digest "$EXPECTED_SHA" \
+                --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/release.yml" \
+                --deny-self-hosted-runners
+            done
+            (cd /tmp/linux-verified && sha256sum "$x64" "$arm" "$sbom") > SHA256SUMS.merged
+            rm -rf /tmp/linux-verified
+            cat "${file}.sha256" >> SHA256SUMS.merged
+            LC_ALL=C sort -k2 SHA256SUMS.merged > SHA256SUMS
+            rm -f SHA256SUMS.merged
+            for expected in "$x64" "$arm" "$file" "$sbom"; do
+              grep -Eq "^[0-9a-f]{64}  ${expected}$" SHA256SUMS
+            done
+            test "$(wc -l < SHA256SUMS)" -eq 4
+            sha256sum -c "${file}.sha256"
+            cat SHA256SUMS
+          fi
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-path: release-assets/*
+
+      - name: Create draft release or attach macOS assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LANE: ${{ needs.resolve-ref.outputs.lane }}
+          TAG: ${{ needs.resolve-ref.outputs.tag }}
+        run: |
+          if [ "$LANE" = "linux" ]; then
+            awk -v tag="$TAG" '
+              BEGIN { prefix = "## [" tag "]"; in_sec = 0; started = 0 }
+              index($0, prefix) == 1 { in_sec = 1; next }
+              in_sec && /^## \[/ { exit }
+              in_sec {
+                if (!started && $0 ~ /^[[:space:]]*$/) next
+                started = 1
+                lines[++n] = $0
+              }
+              END {
+                while (n > 0 && lines[n] ~ /^[[:space:]]*$/) n--
+                for (i = 1; i <= n; i++) print lines[i]
+              }
+            ' CHANGELOG.md > /tmp/release-notes.md
+            if [ ! -s /tmp/release-notes.md ]; then
+              echo "ERROR: failed to extract release notes for $TAG from CHANGELOG.md" >&2
+              exit 1
+            fi
+            x64="release-assets/spent-pay-${TAG}-x86_64-unknown-linux-musl.tar.gz"
+            arm="release-assets/spent-pay-${TAG}-aarch64-unknown-linux-musl.tar.gz"
+            sbom="release-assets/spent-pay-${TAG}.spdx.json"
+            gh release create "$TAG" "$x64" "$arm" "$sbom" "release-assets/SHA256SUMS" \
+              --draft \
+              --verify-tag \
+              --title "spent-pay $TAG" \
+              --notes-file /tmp/release-notes.md
+          else
+            test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = "true"
+            file="spent-pay-${TAG}-aarch64-apple-darwin.tar.gz"
+            existing="$(gh release view "$TAG" --json assets --jq '.assets[].name')"
+            if grep -Fxq "$file" <<<"$existing" || grep -Fxq "${file}.sha256" <<<"$existing"; then
+              echo "ERROR: macOS asset already exists on draft release $TAG; remove partial assets before re-running" >&2
+              exit 1
+            fi
+            gh release upload "$TAG" \
+              "release-assets/$file" \
+              "release-assets/${file}.sha256"
+            gh release upload "$TAG" --clobber "release-assets/SHA256SUMS"
+          fi
+
+  publish-crates-io:
+    needs: [resolve-ref, qualify-rust, qualify-kani, qualify-rustsec]
+    if: needs.resolve-ref.outputs.lane == 'crates' && needs.resolve-ref.outputs.dry_run != 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.resolve-ref.outputs.sha }}
+          persist-credentials: false
+
+      - name: Verify immutable tag still points to qualified commit
+        env:
+          TAG: ${{ needs.resolve-ref.outputs.tag }}
+          EXPECTED_SHA: ${{ needs.resolve-ref.outputs.sha }}
+        run: |
+          git fetch --no-tags origin "refs/tags/${TAG}:refs/tags/${TAG}"
+          test "$(git rev-parse "refs/tags/${TAG}^{commit}")" = "$EXPECTED_SHA"
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: '1.96.0'
+
+      - name: Authenticate via crates.io OIDC Trusted Publishing
+        id: crates-auth
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+
+      - name: Publish crate to crates.io
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token }}
+        run: cargo publish --locked

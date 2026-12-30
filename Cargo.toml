@@ -1,0 +1,56 @@
+[package]
+name = "spent-pay"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.96"
+description = "At-most-once x402 and MPP payments for agents. Local key isolation, pinned recipients, finite allowances, approvals, and 2-RPC finality reconciliation."
+homepage = "https://spent.sh/pay"
+repository = "https://github.com/tomismeta/spent-pay"
+license = "MIT"
+publish = ["crates-io"]
+readme = "README.md"
+categories = ["command-line-utilities"]
+keywords = ["http-402", "x402", "mpp", "agent", "sqlite"]
+include = [
+    "/CHANGELOG.md",
+    "/LICENSE",
+    "/README.md",
+    "/SECURITY.md",
+    "/docs/architecture.svg",
+    "/skills/spent-pay/SKILL.md",
+    "/src/**/*.rs",
+    "/src/storage/schema.sql",
+    "/examples/*.toml",
+    "/tests/*.rs",
+    "/tests/common/*.rs",
+    "/tests/fixtures/*.json",
+]
+
+[dependencies]
+aws-lc-rs = { version = "1.20", default-features = false, features = ["aws-lc-sys"] }
+base64 = { version = "=0.23.1", default-features = false, features = ["alloc"] }
+bytes = "1"
+k256 = { version = "0.14", default-features = false, features = ["ecdsa", "arithmetic"] }
+libc = "0.2"
+percent-encoding = "=2.3.2"
+rusqlite = { version = "0.41", default-features = false, features = ["bundled", "fallible_uint"] }
+rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
+tiny-keccak = { version = "2.0", features = ["keccak"] }
+toml = { version = "0.9", default-features = false, features = ["std", "parse", "serde"] }
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+zeroize = "1"
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+strip = true
+panic = "abort"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"

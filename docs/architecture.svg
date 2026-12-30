@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 836 698" width="836" height="698" role="img" aria-label="spent-pay architecture for order-42: the agent (separate UID, no signing key) calls the spent-pay daemon (which holds the dedicated signing key) over agent.sock. The 0.015 USDC request passes Replay fence, Unpaid 402 probe and caps, Approval gate (approved by operator on admin.sock), and SQLite plus Witness commit before a single signed HTTPS request returning a validated 200 (exit 0). Right side branches show where spent-pay protects you: retries return the same receipt (exit 0, 0 signed payments), over-cap or unpinned recipients are refused pre-sign (exit 3, 0 signed), denied or withdrawn approvals retire the work_key (exit 3, 0 signed, 0 debit), and dropped connections, 5xx, or second 402 responses stay blocked at exit 4 until 2-RPC finalized reconciliation." font-family="ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, 'Liberation Mono', monospace">
+<rect x="0" y="0" width="836" height="698" rx="6" fill="#fafaf8"/>
+<g transform="translate(12,12)">
+<rect x="6" y="6" width="384" height="56" rx="3" fill="#ffffff" stroke="#141517" stroke-width="2"/>
+<text x="22" y="29" font-size="16.5" font-weight="700" fill="#141517">AGENT</text>
+<text x="84" y="29" font-size="13.5" fill="#52575e">separate UID · <tspan fill="#1d5bbf" font-weight="700">no signing key</tspan></text>
+<text x="22" y="51" font-size="14.5" fill="#141517"><tspan font-weight="700">search</tspan> · $0.015 USDC · order-42</text>
+<rect x="498" y="6" width="308" height="56" rx="3" fill="#f2f6fc" stroke="#1d5bbf" stroke-width="2"/>
+<text x="514" y="29" font-size="16.5" font-weight="700" fill="#1d5bbf">OPERATOR</text>
+<text x="610" y="29" font-size="14" fill="#52575e">operator_uid</text>
+<text x="514" y="51" font-size="15" fill="#141517"><tspan fill="#1d5bbf" font-weight="700">approve</tspan> · deny · resolve</text>
+<rect x="6" y="106" width="800" height="368" rx="4" fill="#f4f4ef" stroke="#52575e" stroke-width="1.6" stroke-dasharray="6 4"/>
+<rect x="280" y="96" width="350" height="20" fill="#fafaf8"/>
+<text x="455" y="111" text-anchor="middle" font-size="13" font-weight="700" letter-spacing="1.1" fill="#52575e">SPENT-PAY DAEMON · <tspan fill="#1d5bbf">HOLDS SIGNING KEY</tspan></text>
+<text x="22" y="136" font-size="10.5" font-weight="700" letter-spacing="1" fill="#141517">THIS $0.015 REQUEST</text>
+<text x="428" y="136" font-size="10.5" font-weight="700" letter-spacing="1" fill="#1d5bbf">WHERE SPENT-PAY PROTECTS YOU</text>
+<line x1="198" y1="62" x2="198" y2="144" stroke="#141517" stroke-width="2.2"/>
+<path d="M191 136l7 9l7-9" fill="none" stroke="#141517" stroke-width="2.2"/>
+<rect x="142" y="72" width="112" height="22" rx="2" fill="#fafaf8" stroke="#dadcd7" stroke-width="1.2"/>
+<text x="198" y="88" text-anchor="middle" font-size="13.5" font-weight="700" fill="#141517">agent.sock</text>
+<path d="M746 62 V334 H396" fill="none" stroke="#1d5bbf" stroke-width="2.2" stroke-dasharray="6 4"/>
+<path d="M404 327l-9 7l9 7" fill="none" stroke="#1d5bbf" stroke-width="2.2"/>
+<rect x="690" y="72" width="112" height="22" rx="2" fill="#f2f6fc" stroke="#1d5bbf" stroke-width="1.2"/>
+<text x="746" y="88" text-anchor="middle" font-size="13.5" font-weight="700" fill="#1d5bbf">admin.sock</text>
+<rect x="22" y="146" width="372" height="54" rx="3" fill="#ffffff" stroke="#141517" stroke-width="1.8"/>
+<text x="40" y="168" font-size="17" font-weight="700" fill="#141517">Replay fence</text>
+<text x="40" y="190" font-size="14" fill="#52575e">New work_key · runs 402 probe</text>
+<path d="M394 173H424" fill="none" stroke="#1d5bbf" stroke-width="1.6" stroke-dasharray="4 3"/>
+<path d="M416 166l8 7l-8 7" fill="none" stroke="#1d5bbf" stroke-width="1.6"/>
+<rect x="428" y="151" width="296" height="44" rx="2" fill="#f2f6fc" stroke="#1d5bbf" stroke-width="1.4"/>
+<text x="442" y="170" font-size="14" font-weight="700" fill="#1d5bbf">Retry? Same receipt (exit 0)</text>
+<text x="442" y="188" font-size="12.5" fill="#52575e">0 signed payments · no duplicate</text>
+<line x1="198" y1="200" x2="198" y2="220" stroke="#141517" stroke-width="2"/>
+<path d="M192 213l6 8l6-8" fill="none" stroke="#141517" stroke-width="2"/>
+<rect x="22" y="222" width="372" height="60" rx="3" fill="#ffffff" stroke="#141517" stroke-width="1.8"/>
+<text x="40" y="247" font-size="17" font-weight="700" fill="#141517">Unpaid 402 probe + caps</text>
+<text x="40" y="270" font-size="14" fill="#52575e">Pinned 0x… · $0.015 ≤ $0.05 cap</text>
+<path d="M394 252H424" fill="none" stroke="#1d5bbf" stroke-width="1.6" stroke-dasharray="4 3"/>
+<path d="M416 245l8 7l-8 7" fill="none" stroke="#1d5bbf" stroke-width="1.6"/>
+<rect x="428" y="230" width="296" height="44" rx="2" fill="#f2f6fc" stroke="#1d5bbf" stroke-width="1.4"/>
+<text x="442" y="249" font-size="14" font-weight="700" fill="#1d5bbf">Over $0.05? Refused (exit 3)</text>
+<text x="442" y="267" font-size="12.5" fill="#52575e">0 signed · unpinned 0x… too</text>
+<line x1="198" y1="282" x2="198" y2="302" stroke="#141517" stroke-width="2"/>
+<path d="M192 295l6 8l6-8" fill="none" stroke="#141517" stroke-width="2"/>
+<rect x="22" y="304" width="372" height="60" rx="3" fill="#ffffff" stroke="#141517" stroke-width="1.8"/>
+<text x="40" y="329" font-size="17" font-weight="700" fill="#141517">Approval gate (&gt; $0.01)</text>
+<text x="40" y="352" font-size="14" fill="#52575e">$0.015 &gt; $0.01 · exit 2 until OK</text>
+<rect x="428" y="312" width="296" height="44" rx="2" fill="#f2f6fc" stroke="#1d5bbf" stroke-width="1.4"/>
+<text x="442" y="331" font-size="14" font-weight="700" fill="#1d5bbf">Denied? work_key retired</text>
+<text x="442" y="349" font-size="12.5" fill="#52575e">exit 3 · 0 signed · 0 debit</text>
+<line x1="198" y1="364" x2="198" y2="386" stroke="#141517" stroke-width="2.2"/>
+<path d="M192 379l6 8l6-8" fill="none" stroke="#141517" stroke-width="2.2"/>
+<rect x="22" y="388" width="470" height="70" rx="3" fill="#ffffff" stroke="#141517" stroke-width="1.8"/>
+<text x="40" y="414" font-size="17" font-weight="700" fill="#141517">SQLite (atomic commit)</text>
+<text x="40" y="438" font-size="14" fill="#141517">AuthDraft · <tspan font-weight="700">-$0.015 ($24.985 / $25)</tspan></text>
+<line x1="492" y1="423" x2="528" y2="423" stroke="#141517" stroke-width="1.8"/>
+<circle cx="510" cy="423" r="10" fill="#fafaf8" stroke="#141517" stroke-width="1.6"/>
+<text x="510" y="428" text-anchor="middle" font-size="14" font-weight="700" fill="#141517">+</text>
+<rect x="528" y="388" width="262" height="70" rx="3" fill="#ffffff" stroke="#141517" stroke-width="1.8"/>
+<text x="546" y="414" font-size="17" font-weight="700" fill="#141517">Witness file</text>
+<text x="546" y="438" font-size="14.5" fill="#52575e">separate checkpoint</text>
+<line x1="6" y1="500" x2="806" y2="500" stroke="#52575e" stroke-width="1.8" stroke-dasharray="7 5"/>
+<rect x="218" y="487" width="416" height="26" fill="#fafaf8"/>
+<text x="426" y="505" text-anchor="middle" font-size="14" font-weight="700" letter-spacing="1.2" fill="#52575e">AUTHORIZATION COMMITTED BEFORE SIGNING</text>
+<line x1="198" y1="458" x2="198" y2="526" stroke="#141517" stroke-width="2.4"/>
+<path d="M191 517l7 10l7-10" fill="none" stroke="#141517" stroke-width="2.4"/>
+<rect x="6" y="528" width="800" height="140" rx="3" fill="#ffffff" stroke="#141517" stroke-width="2.2"/>
+<text x="26" y="566" font-size="20" font-weight="700" fill="#141517">MERCHANT API</text>
+<text x="26" y="596" font-size="15" fill="#141517">1 × signed 402 HTTPS request</text>
+<text x="26" y="623" font-size="13.5" fill="#52575e">Base x402 / Tempo MPP · direct PQ TLS</text>
+<text x="26" y="645" font-size="13.5" fill="#52575e">zero redirects · key stays in daemon</text>
+<text x="434" y="546" font-size="10.5" font-weight="700" letter-spacing="1" fill="#141517">THIS REQUEST SUCCEEDED</text>
+<rect x="434" y="553" width="358" height="28" rx="2" fill="#fafaf8" stroke="#141517" stroke-width="1.6"/>
+<text x="448" y="571" font-size="12.5" fill="#141517"><tspan font-weight="700">Validated 200</tspan> → exit 0 · receipt saved</text>
+<text x="434" y="598" font-size="10.5" font-weight="700" letter-spacing="1" fill="#1d5bbf">IF MERCHANT DROPS OR RETURNS 402 / 5XX</text>
+<rect x="434" y="604" width="358" height="26" rx="2" fill="#f2f6fc" stroke="#1d5bbf" stroke-width="1.6"/>
+<text x="448" y="621" font-size="12" font-weight="700" fill="#1d5bbf">Dropped / 5xx / 2nd 402 → exit 4 · spent</text>
+<rect x="434" y="635" width="358" height="24" rx="2" fill="#efefea" stroke="#dadcd7" stroke-width="1"/>
+<text x="448" y="651" font-size="11.5" fill="#52575e">resolve --lookup → 2-RPC: settled vs expired</text>
+</g>
+</svg>

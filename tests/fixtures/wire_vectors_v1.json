@@ -1,0 +1,47 @@
+{
+  "fixture_schema": "spent-pay-wire-vectors-v1",
+  "base_x402_eip3009": {
+    "chain": "eip155:8453",
+    "rail": "x402_evm_eip3009",
+    "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    "eip712_name": "USD Coin",
+    "eip712_version": "2",
+    "expected_domain_separator": "0x02fa7265e7c5d81118673727957699e4d68f74cd74b7db77da710fe8a2c7834f",
+    "topics": {
+      "transfer": "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+      "authorization_used": "0x98de503528ee59b575ef0c0a2576a82497bfc029a5685b209e9ec333479b10a5",
+      "authorization_canceled": "0x1cdd46ff242716cdaa72d159d339a485b3438398348d68f09d7c8c0a59353d81"
+    }
+  },
+  "tempo_mpp_charge": {
+    "chain": "eip155:4217",
+    "rail": "mpp_tempo_charge",
+    "supported_assets": {
+      "usdce": "0x20C000000000000000000000b9537d11c60E8b50",
+      "ousd": "0x20c0000000000000000000006a37DA5C996874BE"
+    },
+    "topics": {
+      "transfer_with_memo": "0x57bc7354aa85aed339e000bccffabbc529466af35f0772c8f8ee1145927de7f0"
+    },
+    "transfer_with_memo_selector": "0x95777d59",
+    "sponsored_mainnet_vector": {
+      "chain_id": 4217,
+      "max_priority_fee_per_gas": 0,
+      "max_fee_per_gas": 1440000000,
+      "gas_limit": 59278,
+      "token": "0x20C000000000000000000000b9537d11c60E8b50",
+      "to": "0xc751344ee09b5159160173f77d4a1169bcd386a1",
+      "amount": 2000,
+      "memo": "0xef1ed71201c0044a1da138f26b025000000000000000000000df917bc87a8d4a",
+      "nonce_key": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "nonce": 168688513315995,
+      "valid_before": 1798588437,
+      "expected_from": "0x2f646cc50eb66de1044be6d8b7c52379b954a8bf",
+      "sender_sig_hex": "e0f6bc19462270d4e951643975073e976db2b8d8fbc91166ad48e92f804e28fc29ed69b33ecaf872ef57346ba745dbccffcc3ca40524a669036961348f64c5c51c",
+      "fee_payer_r": "0x53c4c1ca24642fa946e6de2b21de8fae0c00e547c9a9da931d6ca635889c07c9",
+      "fee_payer_s": "0x24639d89624286df08689921034ad55a0f9b133ada521cbba50e58a23c40a98b",
+      "fee_payer_y_parity": 0,
+      "expected_tx_hash": "0x92095e124d6e53f72383ded2f0e928970dd72edb357a338d52a780521616790c"
+    }
+  }
+}

@@ -1,0 +1,117 @@
+{
+  "fixture_version": 1,
+  "contract_version": 1,
+  "envelope_rules": {
+    "required_top_keys": [
+      "contract_version",
+      "exit_code",
+      "next"
+    ],
+    "optional_top_keys": [
+      "error",
+      "retry_after",
+      "data"
+    ],
+    "forbidden_top_keys": [
+      "ok",
+      "status",
+      "replayed"
+    ],
+    "oversize_fallback_required_fields": [
+      "contract_version",
+      "exit_code",
+      "next",
+      "error.code",
+      "work_key",
+      "approval_ref",
+      "attempt_ref",
+      "revision",
+      "disposition",
+      "replayed",
+      "next_cursor"
+    ]
+  },
+  "next_actions": [
+    "done",
+    "inspect",
+    "retry_same_request",
+    "fix_input",
+    "operator_required"
+  ],
+  "health_states_precedence": [
+    "needs_operator",
+    "waiting",
+    "ok"
+  ],
+  "health_required_keys": [
+    "health",
+    "authority_uuid",
+    "lifecycle",
+    "continuity_verified",
+    "pause_reason",
+    "clock_discontinuity",
+    "admission_seq",
+    "actions",
+    "capacity"
+  ],
+  "list_required_keys": [
+    "items",
+    "next_cursor",
+    "has_more"
+  ],
+  "replayed_truth_table": [
+    { "invocation": "newly_admitted_mutation_ordinary", "replayed": false },
+    { "invocation": "newly_admitted_mutation_approved", "replayed": false },
+    { "invocation": "newly_admitted_mutation_replacement", "replayed": false },
+    { "invocation": "attached_caller_awaiting_existing_sender", "replayed": true },
+    { "invocation": "existing_settlement_replay", "replayed": true },
+    { "invocation": "existing_unknown_replay", "replayed": true },
+    { "invocation": "existing_validated_refusal_replay", "replayed": true },
+    { "invocation": "pending_approval_or_review_decision", "replayed": null },
+    { "invocation": "pre_admission_refusal", "replayed": null },
+    { "invocation": "lost_submission_reply", "replayed": null },
+    { "invocation": "read_inspect_list_health", "replayed": null }
+  ],
+  "shared_cli_grammar_cases": {
+    "accepted": [
+      ["withdraw", "order-1", "--approval-ref", "apr-00000000-0000-4000-8000-000000000001"],
+      ["withdraw", "--approval-ref", "apr-00000000-0000-4000-8000-000000000001", "--", "order-1"],
+      ["approve", "apr-00000000-0000-4000-8000-000000000001", "--confirm"],
+      ["approve", "--confirm", "--", "apr-00000000-0000-4000-8000-000000000001"],
+      ["approve", "apr-00000000-0000-4000-8000-000000000001", "--confirm", "--wait", "10"],
+      ["deny", "apr-00000000-0000-4000-8000-000000000001", "--reason", "operator declined"],
+      ["deny", "--reason", "operator declined", "--", "apr-00000000-0000-4000-8000-000000000001"],
+      ["resolve", "att-00000000-0000-4000-8000-000000000001", "--lookup"],
+      ["resolve", "--lookup", "--", "att-00000000-0000-4000-8000-000000000001"],
+      ["resolve", "att-00000000-0000-4000-8000-000000000001", "--executed", "--reason", "confirmed externally", "--confirm"],
+      ["resolve", "att-00000000-0000-4000-8000-000000000001", "--executed", "--execution-id", "ext_123", "--reason", "confirmed externally", "--confirm"],
+      ["resolve", "att-00000000-0000-4000-8000-000000000001", "--not-executed", "--reason", "verified absent", "--confirm"],
+      ["resolve", "--not-executed", "--reason", "verified absent", "--confirm", "--", "att-00000000-0000-4000-8000-000000000001"],
+      ["resolve", "att-00000000-0000-4000-8000-000000000001", "--not-executed", "--close", "--reason", "verified absent and cancelled", "--confirm"],
+      ["resolve", "att-00000000-0000-4000-8000-000000000001", "--close", "--reason", "abandoned after local abort", "--confirm"],
+      ["resolve", "att-00000000-0000-4000-8000-000000000001", "--replace", "--json", "{\"body\":{\"q\":\"x\"}}", "--confirm"],
+      ["resolve", "att-00000000-0000-4000-8000-000000000001", "--replace", "--stdin", "--confirm", "--wait", "15"],
+      ["list", "--admin", "--needs-action", "--limit", "50", "--cursor", "cur_example"],
+      ["list", "--pending-approvals", "--limit", "20"],
+      ["list", "--unresolved", "--route", "search", "--since", "1700000000", "--cursor", "cur_example"],
+      ["inspect", "--admin", "--cursor", "cur_example", "--", "order-1"],
+      ["inspect", "--approval-ref", "apr-00000000-0000-4000-8000-000000000001"]
+    ],
+    "rejected": [
+      { "argv": ["withdraw", "order-1"], "reason": "missing_mandatory_approval_ref" },
+      { "argv": ["resolve", "att-1", "--accepted", "--reason", "legacy", "--confirm"], "reason": "removed_accepted_alias" },
+      { "argv": ["resolve", "att-1", "--executed", "--acceptance-id", "id1", "--reason", "legacy", "--confirm"], "reason": "removed_acceptance_id_flag" },
+      { "argv": ["resolve", "att-1", "--abandon", "--reason", "x", "--confirm"], "reason": "forbidden_abandon_flag" },
+      { "argv": ["resolve", "att-1", "--close-not-executed", "--reason", "x", "--confirm"], "reason": "forbidden_close_not_executed_flag" },
+      { "argv": ["resolve", "att-1", "--executed", "--close", "--reason", "x", "--confirm"], "reason": "close_incompatible_with_executed" },
+      { "argv": ["resolve", "att-1", "--replace", "--close", "--json", "{}", "--confirm"], "reason": "close_incompatible_with_replace" },
+      { "argv": ["resolve", "att-1", "--lookup", "--close"], "reason": "close_incompatible_with_lookup" },
+      { "argv": ["list", "--needs-action"], "reason": "needs_action_requires_admin" },
+      { "argv": ["list", "--admin", "--actionable"], "reason": "forbidden_actionable_flag" },
+      { "argv": ["list", "--admin", "--unresolved", "--needs-action"], "reason": "mutually_exclusive_list_scopes" },
+      { "argv": ["list", "--admin", "--pending-approvals", "--needs-action"], "reason": "mutually_exclusive_list_scopes" },
+      { "argv": ["inspect", "--admin", "--verbose", "order-1"], "reason": "forbidden_verbose_flag" },
+      { "argv": ["inspect", "--cursor", "cur_1", "order-1"], "reason": "inspect_cursor_requires_admin" }
+    ]
+  }
+}

@@ -1,0 +1,133 @@
+{
+  "fixture_version": 1,
+  "contract_version": 1,
+  "version_boundaries": {
+    "public_json_contract_version": 1,
+    "rust": {
+      "sqlite_application_id": "SPYP",
+      "sqlite_user_version": 1,
+      "witness_header": "SPENT-PAY-WITNESS-1\n",
+      "ipc_preface_magic": "SPYP",
+      "ipc_protocol_version": 1,
+      "ipc_request_magic": "PYRQ",
+      "ipc_reply_magic": "PYRP"
+    },
+    "blood": {
+      "sqlite_application_id": "WFPY",
+      "sqlite_user_version": 1,
+      "witness_header": "WFPY-WITNESS-1\n",
+      "ipc_preface_magic": "WFPY",
+      "ipc_protocol_version": 1
+    }
+  },
+  "vocabularies": {
+    "rails": [
+      "x402_evm_eip3009",
+      "mpp_tempo_charge"
+    ],
+    "chains": [
+      "eip155:8453",
+      "eip155:4217"
+    ],
+    "payment_outcomes": [
+      "unknown",
+      "settled",
+      "expired_unsettled"
+    ],
+    "fulfillment_outcomes": [
+      "unknown",
+      "confirmed",
+      "not_executed"
+    ],
+    "attempt_states": [
+      "probe_sent",
+      "admitted",
+      "aborted_local",
+      "outcome_unknown",
+      "http_success_validated",
+      "payment_settled_unfulfilled",
+      "payment_expired_unexecuted",
+      "execution_confirmed",
+      "not_executed",
+      "quarantined_unpaid_success",
+      "disputed"
+    ],
+    "work_dispositions": [
+      "eligible",
+      "in_flight",
+      "outcome_unknown",
+      "http_success_validated",
+      "payment_settled_unfulfilled",
+      "payment_expired_unexecuted",
+      "quarantined_unpaid_success",
+      "execution_confirmed",
+      "replacement_required",
+      "blocked_capacity",
+      "local_abort_limit",
+      "closed",
+      "not_executed_closed",
+      "disputed"
+    ],
+    "execution_sources": [
+      "operator_attestation",
+      "chain_finality"
+    ],
+    "additive_pre_sign_exit3_codes": [
+      "challenge_invalid",
+      "price_limit_exceeded",
+      "recipient_not_allowed",
+      "rail_mismatch",
+      "fee_limit_exceeded",
+      "approval_refresh_mismatch",
+      "unsupported_split_payment"
+    ],
+    "additive_exit4_codes": [
+      "rpc_quorum_failed",
+      "payment_settled_unfulfilled",
+      "payment_expired_unexecuted",
+      "unexpected_unpaid_success"
+    ],
+    "payment_object_fields": [
+      "rail",
+      "chain",
+      "asset",
+      "asset_symbol",
+      "asset_decimals",
+      "amount",
+      "amount_display",
+      "fee_bound",
+      "fee_bound_display",
+      "recipient",
+      "auth_id",
+      "payment_outcome",
+      "fulfillment_outcome",
+      "valid_before_unix",
+      "finalized_anchor",
+      "settlement_ref",
+      "merchant_receipt"
+    ]
+  },
+  "config_limit_bounds": {
+    "max_http_response_head_bytes": 65536,
+    "base_max_auth_ttl_secs": { "min": 15, "max": 300, "default": 60 },
+    "tempo_max_auth_ttl_secs": { "min": 20, "max": 300, "default": 25 },
+    "tempo_min_remaining_validity_secs": 15,
+    "tempo_expiring_nonce_bits": 48,
+    "lookup_max_lookups": { "min": 1, "max": 10, "default": 3 }
+  },
+  "pay_cli_grammar_cases": {
+    "accepted": [
+      ["call", "search", "--work-key", "wk-1", "--json", "{\"body\":{\"query\":\"rust\"}}"],
+      ["call", "search", "--work-key", "wk-1", "--max-amount", "10000", "--wait", "15"],
+      ["call", "quote", "--work-key", "wk-2", "--stdin"],
+      ["resolve", "att-1", "--replace", "--json", "{}", "--max-amount", "5000", "--confirm"]
+    ],
+    "rejected": [
+      { "argv": ["call", "search", "--json", "{}"], "reason": "missing_mandatory_work_key" },
+      { "argv": ["call", "search", "--work-key", "wk-1", "--max-amount", "0"], "reason": "zero_max_amount" },
+      { "argv": ["call", "search", "--work-key", "wk-1", "--max-amount", "0100"], "reason": "leading_zero_max_amount" },
+      { "argv": ["call", "search", "--work-key", "wk-1", "--max-amount", "1.50"], "reason": "decimal_max_amount" },
+      { "argv": ["call", "search", "--work-key", "wk-1", "--json", "{}", "--stdin"], "reason": "mutually_exclusive_body_input" }
+    ]
+  }
+}
